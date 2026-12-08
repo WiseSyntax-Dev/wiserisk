@@ -69,3 +69,37 @@ test('tsconfig with comments and trailing commas does not crash the reader', () 
   const edges = buildGraph(root, ['src/a.ts', 'src/b.ts']);
   assert.ok(hasEdge(edges, 'src/a.ts', 'src/b.ts'), JSON.stringify(edges));
 });
+
+test('a nested tsconfig resolves against its own directory', () => {
+  const root = project({
+    'apps/web/tsconfig.json': JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '@/*': ['./*'] } } }),
+    'apps/web/lib/a.ts': "import { b } from '@/lib/b';\nexport const a = b;\n",
+    'apps/web/lib/b.ts': 'export const b = 1;\n'
+  });
+  const edges = buildGraph(root, ['apps/web/lib/a.ts', 'apps/web/lib/b.ts']);
+  assert.ok(hasEdge(edges, 'apps/web/lib/a.ts', 'apps/web/lib/b.ts'), JSON.stringify(edges));
+});
+
+test('the nearest config wins, and the root config still covers its own patterns', () => {
+  const root = project({
+    'tsconfig.json': JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '~/*': ['shared/*'] } } }),
+    'packages/app/tsconfig.json': JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '@/*': ['src/*'] } } }),
+    'packages/app/src/x.ts': "import { y } from '@/y';\nimport { s } from '~/s';\nexport const z = [y, s];\n",
+    'packages/app/src/y.ts': 'export const y = 1;\n',
+    'shared/s.ts': 'export const s = 1;\n'
+  });
+  const edges = buildGraph(root, ['packages/app/src/x.ts', 'packages/app/src/y.ts', 'shared/s.ts']);
+  assert.ok(hasEdge(edges, 'packages/app/src/x.ts', 'packages/app/src/y.ts'), 'nearest config: ' + JSON.stringify(edges));
+  assert.ok(hasEdge(edges, 'packages/app/src/x.ts', 'shared/s.ts'), 'root config: ' + JSON.stringify(edges));
+});
+
+test('a nested config without paths still inherits an ancestor extends chain', () => {
+  const root = project({
+    'tsconfig.base.json': JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '#/*': ['lib/*'] } } }),
+    'apps/site/tsconfig.json': JSON.stringify({ extends: '../../tsconfig.base.json' }),
+    'apps/site/m.ts': "import { q } from '#/q';\nexport const m = q;\n",
+    'lib/q.ts': 'export const q = 1;\n'
+  });
+  const aliases = loadAliases(path.join(root, 'apps/site'), root);
+  assert.equal(resolveAlias('#/q', aliases, new Set(['lib/q.ts'])), 'lib/q.ts');
+});

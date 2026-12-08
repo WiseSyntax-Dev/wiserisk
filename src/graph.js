@@ -46,10 +46,10 @@ function readJsonLoose(file) {
 
 // tsconfig.json / jsconfig.json `compilerOptions.paths` and `baseUrl`, following a
 // relative `extends` chain. Other bundler aliases (webpack, babel) are out of scope.
-export function loadAliases(root) {
+export function loadAliases(dir, root = dir) {
   let entry = null;
   for (const name of ['tsconfig.json', 'jsconfig.json']) {
-    const candidate = path.join(root, name);
+    const candidate = path.join(dir, name);
     if (fs.existsSync(candidate)) {
       entry = candidate;
       break;
@@ -63,16 +63,39 @@ export function loadAliases(root) {
     seen.add(current);
     const json = readJsonLoose(current);
     if (!json) break;
-    chain.unshift(json);
+    chain.unshift({ json, dir: path.dirname(current) });
     if (typeof json.extends !== 'string' || !json.extends.startsWith('.')) break;
     current = path.resolve(path.dirname(current), json.extends.endsWith('.json') ? json.extends : json.extends + '.json');
   }
-  const compiler = Object.assign({}, ...chain.map((j) => j.compilerOptions || {}));
-  const baseUrl = compiler.baseUrl ? path.posix.normalize(String(compiler.baseUrl)).replace(/\/$/, '') : '';
+  // A config inherits baseUrl and paths from what it extends, but each value stays
+  // anchored to the file that declared it, which is what TypeScript does.
+  let baseUrlValue = null;
+  let baseUrlDir = null;
+  let pathsValue = null;
+  let pathsDir = null;
+  for (const { json, dir: fileDir } of chain) {
+    const co = json.compilerOptions || {};
+    if (co.baseUrl !== undefined) {
+      baseUrlValue = String(co.baseUrl);
+      baseUrlDir = fileDir;
+    }
+    if (co.paths && typeof co.paths === 'object') {
+      pathsValue = co.paths;
+      pathsDir = fileDir;
+    }
+  }
+  const relOf = (d) => {
+    const rel = path.relative(root, d).split(path.sep).join('/');
+    return rel === '' ? '.' : rel;
+  };
+  const baseUrl = baseUrlValue !== null
+    ? path.posix.normalize(path.posix.join(relOf(baseUrlDir), baseUrlValue)).replace(/\/$/, '')
+    : '';
+  const anchor = baseUrl || (pathsDir ? relOf(pathsDir) : '');
   const paths = [];
-  for (const [pattern, targets] of Object.entries(compiler.paths || {})) {
+  for (const [pattern, targets] of Object.entries(pathsValue || {})) {
     for (const target of [].concat(targets)) {
-      if (typeof target === 'string') paths.push({ pattern, target, baseUrl });
+      if (typeof target === 'string') paths.push({ pattern, target, baseUrl: anchor });
     }
   }
   return { baseUrl, paths };
@@ -87,6 +110,13 @@ function tryFile(joined, fileSet) {
 }
 
 export function resolveAlias(spec, aliases, fileSet) {
+  if (Array.isArray(aliases)) {
+    for (const one of aliases) {
+      const hit = resolveAlias(spec, one, fileSet);
+      if (hit) return hit;
+    }
+    return null;
+  }
   for (const a of aliases.paths) {
     let rest = null;
     if (a.pattern.includes('*')) {
@@ -194,7 +224,26 @@ export function buildGraph(root, relFiles) {
   const fileSet = new Set(relFiles);
   const pyFiles = relFiles.filter((f) => f.endsWith('.py') || f.endsWith('.pyi'));
   const idx = pyModuleIndex(pyFiles);
-  const aliases = loadAliases(root);
+  const configCache = new Map();
+  const configAt = (dir) => {
+    if (configCache.has(dir)) return configCache.get(dir);
+    const abs = path.join(root, dir === '.' ? '' : dir);
+    const has = fs.existsSync(path.join(abs, 'tsconfig.json')) || fs.existsSync(path.join(abs, 'jsconfig.json'));
+    const found = has ? loadAliases(abs, root) : null;
+    configCache.set(dir, found);
+    return found;
+  };
+  const aliasesFor = (rel) => {
+    const chain = [];
+    let dir = path.posix.dirname(rel);
+    for (let depth = 0; depth < 16; depth += 1) {
+      const found = configAt(dir);
+      if (found) chain.push(found);
+      if (dir === '.' || dir === '') break;
+      dir = path.posix.dirname(dir);
+    }
+    return chain;
+  };
   const edges = [];
 
   for (const rel of relFiles) {
@@ -212,7 +261,7 @@ export function buildGraph(root, relFiles) {
         re.lastIndex = 0;
         let m;
         while ((m = re.exec(text))) {
-          const t = resolveJs(rel, m[1], fileSet) || resolveAlias(m[1], aliases, fileSet);
+          const t = resolveJs(rel, m[1], fileSet) || resolveAlias(m[1], aliasesFor(rel), fileSet);
           if (t && t !== rel) targets.add(t);
         }
       }

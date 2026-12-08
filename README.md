@@ -134,7 +134,7 @@ Anything not covered is reported as not analysed. The tool does not guess.
 
 - **Complexity needs a parser.** Python is read with the standard library, JavaScript and TypeScript with the project's own installed TypeScript. When a project has no TypeScript installed, its JS/TS files fall back to a keyword count and both the JSON and the report say which files that applied to. Use complexity to rank files against each other, not as an absolute score.
 - **Churn counts commits touching a file** inside the analysed window. A renamed file is counted under its current name. The default window is the last 5,000 commits.
-- **The import graph** resolves relative imports in JS/TS, `paths` and `baseUrl` aliases from `tsconfig.json` or `jsconfig.json`, and module imports in Python. Bundler aliases (webpack, babel), package `exports` maps and dynamic requires are not resolved, so a missing edge is not proof of no dependency.
+- **The import graph** resolves relative imports in JS/TS, `paths` and `baseUrl` aliases from the nearest `tsconfig.json` or `jsconfig.json` above each file, including through `extends`, and module imports in Python. Bundler aliases (webpack, babel), package `exports` maps and dynamic requires are not resolved, so a missing edge is not proof of no dependency.
 - **Dead code depends on external tools** being installed in the project. Without them that section says not analysed.
 - **Tests are detected by file name and folder convention.** "no test file with a matching name" does not mean the code is untested.
 - **Python cycles can be intentional.** Frameworks often break import cycles with lazy imports at runtime; a cycle in the report is a fact about the import statements, not automatically a bug.
