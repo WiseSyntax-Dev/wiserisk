@@ -10,6 +10,8 @@ The import graph now follows the path aliases projects actually use.
 - formbricks 8,208 -> 8,744 edges, trpc 1,603 -> 2,822, react-hook-form 738 -> 857, excalidraw unchanged. On those four no cycle, risk signal or ranking moved.
 - Bundler aliases, package `exports` maps and dynamic requires stay unresolved, and the report still says so.
 
+**If you ran an earlier version on a project that uses tsconfig paths, re-run it.** Those reports were undercounting import cycles: on twenty the graph now has nine times as many edges, and the old report said 4 cycles where the code has 37.
+
 ## 0.2.0 - 2026-12-08
 
 Complexity is now read from a syntax tree instead of counted from keywords.

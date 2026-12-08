@@ -197,6 +197,7 @@ export function run(argv) {
       complexityNote(complexity),
       'Churn counts commits that touch a file in the analysed history window' + (churnData ? ` (last ${o.maxCommits} commits, ${churnData.commits} read)` : '') + '. A renamed file is counted under its current name.',
       'The import graph resolves relative imports in JS/TS, `paths` and `baseUrl` aliases from the nearest tsconfig.json or jsconfig.json (each config anchored where it is declared), and module imports in Python, ignoring imports inside `if TYPE_CHECKING:` blocks. Bundler aliases (webpack, babel), package `exports` maps and dynamic requires are not resolved, so a missing edge is not proof of no dependency.',
+      'Cycles are counted over imports the graph can resolve: an import through a tsconfig or jsconfig alias counts once the config that declares it is found, and a project with no such config is unaffected. An import the graph cannot resolve is missing from the count, not absent from the code.',
       'Dead code is delegated to knip, vulture or deadcode when they are installed. When they are not, the report says "not analysed" instead of guessing.',
       'Test detection is by file name and folder conventions only. "no test file found" means no matching file name, not that the code is untested.'
     ]
