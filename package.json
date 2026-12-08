@@ -1,0 +1,37 @@
+{
+  "name": "wiserisk",
+  "version": "0.1.0",
+  "description": "Deterministic project risk and hotspot report for any git repo: churn x complexity hotspots, import cycles, dead-code summary and a project brief. Offline, no LLM, no API keys.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "wiserisk": "bin/wiserisk.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "start": "node bin/wiserisk.js"
+  },
+  "keywords": [
+    "static-analysis",
+    "code-quality",
+    "hotspots",
+    "churn",
+    "technical-debt",
+    "risk",
+    "codebase",
+    "cli"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/WiseSyntax-Dev/wiserisk.git"
+  }
+}
