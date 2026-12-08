@@ -1,6 +1,6 @@
 {
   "name": "wiserisk",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Deterministic project risk and hotspot report for any git repo: churn x complexity hotspots, import cycles, dead-code summary and a project brief. Offline, no LLM, no API keys.",
   "license": "MIT",
   "type": "module",

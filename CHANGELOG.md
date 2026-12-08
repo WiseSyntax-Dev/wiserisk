@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0 - 2026-12-08
+
+The import graph now follows the path aliases projects actually use.
+
+- `compilerOptions.paths` and `baseUrl` from tsconfig.json or jsconfig.json are resolved, including through a relative `extends` chain, with each config anchored to the directory that declares it.
+- Each file is resolved against the nearest config above it and then each ancestor, so a monorepo's per-app configs count instead of only the repo root.
+- Measured on twentyhq/twenty: 8,583 import edges become 78,226 and 4 cycles become 37, the largest spanning 335 files. The cycles were checked against barrel files: no `index.ts` participates in either of the two largest, and expanding imports through barrels leaves them unchanged.
+- formbricks 8,208 -> 8,744 edges, trpc 1,603 -> 2,822, react-hook-form 738 -> 857, excalidraw unchanged. On those four no cycle, risk signal or ranking moved.
+- Bundler aliases, package `exports` maps and dynamic requires stay unresolved, and the report still says so.
+
 ## 0.2.0 - 2026-12-08
 
 Complexity is now read from a syntax tree instead of counted from keywords.
