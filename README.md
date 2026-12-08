@@ -41,9 +41,10 @@ $ npx wiserisk .
 wiserisk 0.1.0 - flask (/path/to/flask)
 80 code files, 14.1k lines, 3832 commits, 1 import cycles
 top hotspots:
-  1. src/flask/app.py  score 100  (140 commits, complexity 343)
-  2. src/flask/cli.py  score 56.4  (68 commits, complexity 225)
-  3. src/flask/helpers.py  score 43.5  (90 commits, complexity 101)
+  1. src/flask/app.py  score 100  (140 commits, complexity 129)
+  2. src/flask/cli.py  score 69.4  (68 commits, complexity 128)
+  3. tests/test_basic.py  score 45.3  (137 commits, complexity 27)
+  most complex function: register in src/flask/sansio/blueprints.py:273 (23)
 ```
 
 ![wiserisk scrolling through a real report](docs/demo.gif)
@@ -55,7 +56,7 @@ score = sqrt(churn_norm x complexity_norm) x 100
 ```
 
 - **churn** - commits touching the file, distinct authors, recency.
-- **complexity** - decision points per file: branch keywords and short-circuit operators.
+- **complexity** - branch points per file, read from a real syntax tree: the Python `ast` module for Python, the project's own TypeScript compiler for JavaScript and TypeScript. A file scores the total across its functions, so splitting one hard function into five easy ones lowers the number the way it should. Keyword lookalikes in strings, comments and regexes do not count.
 
 Both are normalised against the repository's own maximum. A score of 100 means "the worst file here on both axes". Scores compare files inside one repository, never across repositories.
 
@@ -68,13 +69,14 @@ Both are normalised against the repository's own maximum. A score of 100 means "
 | `report.html` | A styled page, with `--html` |
 | `AGENTS.md` | A short factual brief for AI coding agents, with `--agents` |
 
-The report has five parts:
+The report has six parts:
 
 1. **Project brief** - languages, entry points, build and test commands, module layout, test file count. Read from the repository, not written by a model.
 2. **Hotspots** - every file ranked by churn times complexity, with commits, authors, last change, and whether a test file with a matching name exists.
-3. **Risk signals** - hotspots with no matching test file, files over 800 lines, hotspots inside an import cycle.
-4. **Import cycles** - strongly connected components in the import graph, for JavaScript/TypeScript and Python. `import type` and `if TYPE_CHECKING:` imports are ignored, because they vanish at runtime.
-5. **Dead code** - a summary from knip (JS/TS), vulture (Python) or deadcode (Go). When the tool is not installed, the report says *not analysed* instead of guessing.
+3. **Most complex functions** - the ten hardest functions in the project with file and line, so a hotspot row leads somewhere you can open and read.
+4. **Risk signals** - hotspots with no matching test file, files over 800 lines, hotspots inside an import cycle.
+5. **Import cycles** - strongly connected components in the import graph, for JavaScript/TypeScript and Python. `import type` and `if TYPE_CHECKING:` imports are ignored, because they vanish at runtime.
+6. **Dead code** - a summary from knip (JS/TS), vulture (Python) or deadcode (Go). When the tool is not installed, the report says *not analysed* instead of guessing.
 
 ## Options
 
@@ -127,7 +129,7 @@ Anything not covered is reported as not analysed. The tool does not guess.
 
 ## Limits
 
-- **Complexity is a decision-point count**, not a parser-based cyclomatic number. Use it to rank files against each other, not as an absolute score.
+- **Complexity needs a parser.** Python is read with the standard library, JavaScript and TypeScript with the project's own installed TypeScript. When a project has no TypeScript installed, its JS/TS files fall back to a keyword count and both the JSON and the report say which files that applied to. Use complexity to rank files against each other, not as an absolute score.
 - **Churn counts commits touching a file** inside the analysed window. A renamed file is counted under its current name. The default window is the last 5,000 commits.
 - **The import graph** resolves relative imports in JS/TS and module imports in Python. Path aliases, `tsconfig` paths and dynamic requires are not resolved, so a missing edge is not proof of no dependency.
 - **Dead code depends on external tools** being installed in the project. Without them that section says not analysed.

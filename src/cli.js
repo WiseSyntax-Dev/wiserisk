@@ -7,9 +7,18 @@ import { deadCode } from './deadcode.js';
 import { buildBrief } from './brief.js';
 import { buildHotspots, riskSignals, compareBaseline } from './score.js';
 import { renderMarkdown, renderHtml } from './report.js';
+import { applyAstComplexity } from './complexity.js';
 import { fmt } from './util.js';
 
-export const VERSION = '0.1.0';
+function readVersion() {
+  try {
+    return JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+  } catch {
+    return '0.0.0';
+  }
+}
+
+export const VERSION = readVersion();
 
 const HELP = `wiserisk ${VERSION} - deterministic project risk and hotspot report
 
@@ -99,6 +108,22 @@ function agentsBrief(d) {
   return L.join('\n');
 }
 
+function complexityNote(complexity) {
+  const { ast, heuristic } = complexity.coverage;
+  const parts = [];
+  if (ast) {
+    const via = [];
+    if (complexity.methods.python.ok) via.push('the Python ast module');
+    if (complexity.methods.typescript.ok) via.push("the project's own TypeScript compiler");
+    parts.push(`Complexity for ${fmt(ast)} files is a real cyclomatic count read from a syntax tree${via.length ? ` (${via.join(' and ')})` : ''}: every branch, loop, except clause and short-circuit operator counts one, and keyword lookalikes inside strings, comments and regexes do not. A file scores the total number of branch points across its functions, so splitting one hard function into five easy ones lowers the number the way it should.`);
+  }
+  if (heuristic) {
+    parts.push(`${fmt(heuristic)} file${heuristic === 1 ? '' : 's'} fell back to a keyword count because no parser was available${complexity.methods.typescript.reason ? ` (${complexity.methods.typescript.reason})` : ''}, so treat those numbers as a rough ranking only.`);
+  }
+  parts.push('Use complexity to rank files against each other, not as an absolute.');
+  return parts.join(' ');
+}
+
 export function run(argv) {
   const o = parseArgs(argv);
   if (o.help) { console.log(HELP); return 0; }
@@ -112,6 +137,11 @@ export function run(argv) {
 
   const relFiles = repo ? trackedFiles(root) : walkDir(root);
   const scanResult = scan(root, relFiles);
+  const complexity = applyAstComplexity(root, scanResult.files);
+  const complexFunctions = scanResult.files
+    .flatMap((f) => (f.topFunctions || []).map((fn) => ({ path: f.path, ...fn })))
+    .sort((a, b) => b.complexity - a.complexity || a.path.localeCompare(b.path))
+    .slice(0, 10);
 
   let churnData = null;
   let gitNote = null;
@@ -151,13 +181,14 @@ export function run(argv) {
     brief,
     graph: { nodes: gstats.nodes, edges: gstats.edges, supported: graphSupported, note: graphSupported ? null : 'only JS/TS and Python imports are resolved in this version' },
     cycles,
+    complexity: { coverage: complexity.coverage, methods: complexity.methods, functions: complexFunctions },
     deadcode: dead,
     hotspots,
     risks,
     topN: o.top,
     gitNote,
     limitations: [
-      'Complexity is a decision-point count (branch keywords and short-circuit operators) per file, not a parser-based cyclomatic number. Use it to rank files against each other, not as an absolute.',
+      complexityNote(complexity),
       'Churn counts commits that touch a file in the analysed history window' + (churnData ? ` (last ${o.maxCommits} commits, ${churnData.commits} read)` : '') + '. A renamed file is counted under its current name.',
       'The import graph resolves relative imports in JS/TS and module imports in Python, ignoring imports inside `if TYPE_CHECKING:` blocks. Package aliases, path mappings and dynamic requires are not resolved, so a missing edge is not proof of no dependency.',
       'Dead code is delegated to knip, vulture or deadcode when they are installed. When they are not, the report says "not analysed" instead of guessing.',
@@ -198,7 +229,11 @@ export function run(argv) {
     console.log(`${fmt(data.summary.codeFiles)} code files, ${fmt(data.summary.codeLines)} lines, ${fmt(data.summary.commitsAnalysed)} commits, ${cycles.length} import cycles`);
     if (hotspots.length) {
       console.log('top hotspots:');
-      hotspots.slice(0, 5).forEach((h, i) => console.log(`  ${i + 1}. ${h.path}  score ${h.score}  (${h.commits} commits, complexity ${h.complexity})`));
+      hotspots.slice(0, 5).forEach((h, i) => console.log(`  ${i + 1}. ${h.path}  score ${h.score}  (${h.commits} commits, complexity ${h.complexity}${h.functionCount ? ` across ${h.functionCount} functions` : ''})`));
+      if (complexFunctions.length) {
+        const top = complexFunctions[0];
+        console.log(`  most complex function: ${top.name} in ${top.path}:${top.line} (${top.complexity})`);
+      }
     }
     if (gitNote) console.log('note: ' + gitNote);
   }

@@ -75,6 +75,14 @@ export function renderMarkdown(d) {
     L.push(`| ${i + 1} | \`${h.path}\` | ${h.score} | ${h.commits} | ${h.recentCommits} | ${h.authors} | ${h.complexity} | ${fmt(h.lines)} | ${h.hasTests ? 'yes' : 'no'} | ${day(h.lastChange)} |`);
   });
   L.push('');
+  if (d.complexity && d.complexity.functions.length) {
+    L.push('### Most complex functions');
+    L.push('');
+    L.push('| Function | File | Line | Complexity |');
+    L.push('| --- | --- | ---: | ---: |');
+    for (const f of d.complexity.functions) L.push(`| \`${f.name}\` | \`${f.path}\` | ${f.line} | ${f.complexity} |`);
+    L.push('');
+  }
   if (d.risks.length) {
     L.push('## Risk signals');
     L.push('');
@@ -195,6 +203,14 @@ export function renderHtml(d) {
     h.push(`<td class="num score">${x.score}</td><td class="num">${x.commits}</td><td class="num">${x.authors}</td><td class="num">${x.complexity}</td><td class="num">${esc(fmt(x.lines))}</td><td>${x.hasTests ? 'yes' : '<span class="no">no</span>'}</td><td>${esc(day(x.lastChange))}</td></tr>`);
   });
   h.push('</tbody></table>');
+
+  if (d.complexity && d.complexity.functions.length) {
+    h.push('<h2>Most complex functions</h2><table><thead><tr><th>Function</th><th>File</th><th class="num">Line</th><th class="num">Complexity</th></tr></thead><tbody>');
+    for (const f of d.complexity.functions) {
+      h.push(`<tr><td><code>${esc(f.name)}</code></td><td><code>${esc(f.path)}</code></td><td class="num">${f.line}</td><td class="num">${f.complexity}</td></tr>`);
+    }
+    h.push('</tbody></table>');
+  }
 
   h.push('<h2>Entry points</h2>');
   if (d.brief.entryPoints.length) {
