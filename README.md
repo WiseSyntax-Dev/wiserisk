@@ -4,7 +4,11 @@
 
 wiserisk reads a git repository and ranks every file by the two things that predict defects: how often it changes, and how hard it is to follow. One command, one report. Deterministic, offline, no LLM, no API keys, no account.
 
-![wiserisk report for flask](docs/screenshot.png)
+| [pallets/flask](https://github.com/pallets/flask) | [expressjs/express](https://github.com/expressjs/express) |
+| --- | --- |
+| ![wiserisk 0.3.0 report for pallets/flask](docs/screenshot.png) | ![wiserisk 0.3.0 report for expressjs/express](docs/express.png) |
+
+The same report, run on two public repositories: flask in Python, express in JavaScript. These are reports wiserisk produced about those projects, not about this one, and every number in them comes from wiserisk 0.3.0.
 
 ## What it answers
 
@@ -34,11 +38,11 @@ npx wiserisk . --html --agents --top 30
 
 ## Example
 
-Real output on [pallets/flask](https://github.com/pallets/flask), 3,832 commits:
+Real output on [pallets/flask](https://github.com/pallets/flask), 3,832 commits, from wiserisk 0.3.0:
 
 ```
 $ npx wiserisk .
-wiserisk 0.1.0 - flask (/path/to/flask)
+wiserisk 0.3.0 - flask (/path/to/flask)
 80 code files, 14.1k lines, 3832 commits, 1 import cycles
 top hotspots:
   1. src/flask/app.py  score 100  (140 commits, complexity 129)
