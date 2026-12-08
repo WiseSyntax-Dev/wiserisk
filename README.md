@@ -1,36 +1,82 @@
 # wiserisk
 
-A project risk report for any git repository: which files are most likely to break, why, and where to look first.
+**Find the files most likely to break, before they do.**
 
-One command, one report, one JSON file. Deterministic, offline, no LLM, no API keys, no server.
+wiserisk reads a git repository and ranks every file by the two things that predict defects: how often it changes, and how hard it is to follow. One command, one report. Deterministic, offline, no LLM, no API keys, no account.
 
-```bash
-npx wiserisk .            # writes .wiserisk/report.md and .wiserisk/wiserisk.json
-wiserisk . --html --agents --top 30
-```
+![wiserisk report for flask](docs/screenshot.png)
 
-## What it produces
+## What it answers
 
-- **Hotspots.** Every file ranked by git churn (how often it changes, how many people touch it) multiplied by complexity. Files that change often and are hard to read are where defects concentrate.
-- **Project brief.** Languages, entry points, build and test commands, module layout. Detected from the repo, not written by a model.
-- **Structure risks.** Import cycles across files, for JavaScript/TypeScript and Python.
-- **Risk signals.** Hotspots with no matching test file, very large files, hotspots that sit in a cycle.
-- **Dead-code summary.** Runs knip (JS/TS), vulture (Python) or deadcode (Go) when they are installed in the project. When a tool is missing the report says "not analysed" instead of guessing.
-- **AGENTS.md brief** (`--agents`). A short, factual project brief an AI coding agent can read before touching the code.
+- Where do I start in a codebase I did not write?
+- Which files deserve care when I change them?
+- What does this project do, and how do you run its tests?
+- Is the structure tangled? (import cycles)
+- What is dead? (through knip, vulture or deadcode, when they are installed)
 
-## Why it is different
+It is not a linter, a security scanner or an AI assistant. It produces a report you can read in two minutes and act on the same day.
 
-Dead-code detection and dependency graphs already have excellent tools (knip, dependency-cruiser, madge, vulture). wiserisk does not re-implement them. It adds the layer they do not provide: churn against complexity, ranked, with a brief on top, in one deterministic report that runs offline.
+## Quick start
 
-## Install
+Node 18 or newer. No dependencies.
 
 ```bash
-npm i -g wiserisk        # or: npx wiserisk
+npx wiserisk .
 ```
 
-Node 18 or newer. No runtime dependencies.
+That writes `.wiserisk/report.md` and `.wiserisk/wiserisk.json`.
 
-## Usage
+```bash
+npx wiserisk . --html --agents --top 30
+```
+
+`--html` adds a styled report page, `--agents` adds a short `AGENTS.md` brief an AI coding agent can read before touching the code.
+
+## Example
+
+Real output on [pallets/flask](https://github.com/pallets/flask), 3,832 commits:
+
+```
+$ npx wiserisk .
+wiserisk 0.1.0 - flask (/path/to/flask)
+80 code files, 14.1k lines, 3832 commits, 1 import cycles
+top hotspots:
+  1. src/flask/app.py  score 100  (140 commits, complexity 343)
+  2. src/flask/cli.py  score 56.4  (68 commits, complexity 225)
+  3. src/flask/helpers.py  score 43.5  (90 commits, complexity 101)
+```
+
+![wiserisk scrolling through a real report](docs/demo.gif)
+
+## How the ranking works
+
+```
+score = sqrt(churn_norm x complexity_norm) x 100
+```
+
+- **churn** - commits touching the file, distinct authors, recency.
+- **complexity** - decision points per file: branch keywords and short-circuit operators.
+
+Both are normalised against the repository's own maximum. A score of 100 means "the worst file here on both axes". Scores compare files inside one repository, never across repositories.
+
+## What you get
+
+| Output | What is in it |
+| --- | --- |
+| `report.md` | The report: brief, hotspots, risk signals, cycles, dead code |
+| `wiserisk.json` | The same data, for scripts, diffs and `--baseline` |
+| `report.html` | A styled page, with `--html` |
+| `AGENTS.md` | A short factual brief for AI coding agents, with `--agents` |
+
+The report has five parts:
+
+1. **Project brief** - languages, entry points, build and test commands, module layout, test file count. Read from the repository, not written by a model.
+2. **Hotspots** - every file ranked by churn times complexity, with commits, authors, last change, and whether a test file with a matching name exists.
+3. **Risk signals** - hotspots with no matching test file, files over 800 lines, hotspots inside an import cycle.
+4. **Import cycles** - strongly connected components in the import graph, for JavaScript/TypeScript and Python. `import type` and `if TYPE_CHECKING:` imports are ignored, because they vanish at runtime.
+5. **Dead code** - a summary from knip (JS/TS), vulture (Python) or deadcode (Go). When the tool is not installed, the report says *not analysed* instead of guessing.
+
+## Options
 
 ```
 wiserisk [path] [options]
@@ -45,28 +91,64 @@ wiserisk [path] [options]
   --max-commits <n>     how far back to read git history (default 5000)
   --baseline <file>     compare with a previous wiserisk.json
   --no-git              skip git history (complexity only)
-  --quiet               only print output paths
+  --quiet               only print the output paths
 ```
 
-## Tracking drift in CI
+Exit code is 0 when the report was written, 1 on error.
 
-Run it on a schedule and keep the JSON. The next run with `--baseline` reports what got riskier:
+## Tracking drift
+
+Same repository plus same history gives the same numbers, so a diff means the code changed, not that the tool did. Keep the JSON and compare:
 
 ```bash
 wiserisk . --baseline .wiserisk/baseline.json --json .wiserisk/current.json
 ```
 
-Same repository plus same history gives the same numbers, so a diff means the code changed, not that the tool did.
+The report then gains a "Compared with the baseline" section: files that got riskier, files that improved, files that entered or left the hotspot list.
 
-## Honest limits
+In CI, the one setting that matters is a full clone. A shallow checkout flattens every churn score:
 
-- **Complexity is a decision-point count** (branch keywords and short-circuit operators) per file, not a parser-based cyclomatic number. Use it to rank files against each other, not as an absolute score.
-- **Churn** counts commits touching a file inside the analysed window. A renamed file is counted under its current name.
-- **The import graph** resolves relative imports in JS/TS and module imports in Python, ignoring `if TYPE_CHECKING:` blocks. Package aliases, path mappings and dynamic requires are not resolved, so a missing edge is not proof of no dependency.
-- **Dead code** is delegated to knip, vulture or deadcode. Without them installed, that section says "not analysed".
-- **Tests** are detected by file name and folder convention only. "no test file with a matching name" does not mean the code is untested.
-- Languages beyond JS/TS, Python and Go get churn and a rough complexity number, but no import graph.
+```yaml
+- uses: actions/checkout@v4
+  with:
+    fetch-depth: 0
+```
+
+## Languages
+
+| Language | Churn | Complexity | Import graph | Dead code |
+| --- | --- | --- | --- | --- |
+| JavaScript / TypeScript | yes | yes | yes (relative imports, including TS `.js` to `.ts`) | knip |
+| Python | yes | yes | yes (module imports, `TYPE_CHECKING` ignored) | vulture |
+| Go | yes | yes | no | deadcode |
+| Everything else | yes | rough, language-agnostic | no | no |
+
+Anything not covered is reported as not analysed. The tool does not guess.
+
+## Limits
+
+- **Complexity is a decision-point count**, not a parser-based cyclomatic number. Use it to rank files against each other, not as an absolute score.
+- **Churn counts commits touching a file** inside the analysed window. A renamed file is counted under its current name. The default window is the last 5,000 commits.
+- **The import graph** resolves relative imports in JS/TS and module imports in Python. Path aliases, `tsconfig` paths and dynamic requires are not resolved, so a missing edge is not proof of no dependency.
+- **Dead code depends on external tools** being installed in the project. Without them that section says not analysed.
+- **Tests are detected by file name and folder convention.** "no test file with a matching name" does not mean the code is untested.
+- **Python cycles can be intentional.** Frameworks often break import cycles with lazy imports at runtime; a cycle in the report is a fact about the import statements, not automatically a bug.
+
+## Why not just use knip or dependency-cruiser?
+
+Use them too. They are excellent at what they do, and wiserisk calls knip rather than reimplementing it. What they do not produce is the churn-times-complexity ranking with a brief on top, in one deterministic report, offline. That is the gap this fills.
+
+## Development
+
+```bash
+git clone https://github.com/WiseSyntax-Dev/wiserisk
+cd wiserisk
+npm test        # 5 tests, node:test, no dependencies
+node bin/wiserisk.js . --html
+```
+
+`scripts/demo.sh` regenerates every demo artifact from scratch: it clones three public repositories, runs the tool on them, renders the screenshots and rebuilds the source tarball.
 
 ## Licence
 
-MIT.
+MIT. See [LICENSE](LICENSE).
