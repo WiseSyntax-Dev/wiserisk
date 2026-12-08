@@ -29,6 +29,86 @@ function resolveJs(fromRel, spec, fileSet) {
   return null;
 }
 
+function readJsonLoose(file) {
+  let text;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch {
+    return null;
+  }
+  text = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+// tsconfig.json / jsconfig.json `compilerOptions.paths` and `baseUrl`, following a
+// relative `extends` chain. Other bundler aliases (webpack, babel) are out of scope.
+export function loadAliases(root) {
+  let entry = null;
+  for (const name of ['tsconfig.json', 'jsconfig.json']) {
+    const candidate = path.join(root, name);
+    if (fs.existsSync(candidate)) {
+      entry = candidate;
+      break;
+    }
+  }
+  if (!entry) return { baseUrl: '', paths: [] };
+  const chain = [];
+  const seen = new Set();
+  let current = entry;
+  while (current && chain.length < 5 && !seen.has(current)) {
+    seen.add(current);
+    const json = readJsonLoose(current);
+    if (!json) break;
+    chain.unshift(json);
+    if (typeof json.extends !== 'string' || !json.extends.startsWith('.')) break;
+    current = path.resolve(path.dirname(current), json.extends.endsWith('.json') ? json.extends : json.extends + '.json');
+  }
+  const compiler = Object.assign({}, ...chain.map((j) => j.compilerOptions || {}));
+  const baseUrl = compiler.baseUrl ? path.posix.normalize(String(compiler.baseUrl)).replace(/\/$/, '') : '';
+  const paths = [];
+  for (const [pattern, targets] of Object.entries(compiler.paths || {})) {
+    for (const target of [].concat(targets)) {
+      if (typeof target === 'string') paths.push({ pattern, target, baseUrl });
+    }
+  }
+  return { baseUrl, paths };
+}
+
+function tryFile(joined, fileSet) {
+  const candidates = [joined, ...JS_TRY.map((e) => joined + e), ...JS_TRY.map((e) => joined + '/index' + e)];
+  for (const c of candidates) {
+    if (fileSet.has(c)) return c;
+  }
+  return null;
+}
+
+export function resolveAlias(spec, aliases, fileSet) {
+  for (const a of aliases.paths) {
+    let rest = null;
+    if (a.pattern.includes('*')) {
+      const [pre, post] = a.pattern.split('*');
+      if (!spec.startsWith(pre) || !spec.endsWith(post) || spec.length < pre.length + post.length) continue;
+      rest = spec.slice(pre.length, spec.length - post.length);
+    } else if (spec === a.pattern) {
+      rest = '';
+    } else {
+      continue;
+    }
+    const joined = path.posix.normalize(path.posix.join(a.baseUrl, a.target.replace('*', rest)));
+    const hit = tryFile(joined, fileSet);
+    if (hit) return hit;
+  }
+  if (aliases.baseUrl) {
+    const hit = tryFile(path.posix.normalize(path.posix.join(aliases.baseUrl, spec)), fileSet);
+    if (hit) return hit;
+  }
+  return null;
+}
+
 function pyModuleIndex(pyFiles) {
   // Map dotted module paths (relative to repo root) to files.
   const idx = new Map();
@@ -114,6 +194,7 @@ export function buildGraph(root, relFiles) {
   const fileSet = new Set(relFiles);
   const pyFiles = relFiles.filter((f) => f.endsWith('.py') || f.endsWith('.pyi'));
   const idx = pyModuleIndex(pyFiles);
+  const aliases = loadAliases(root);
   const edges = [];
 
   for (const rel of relFiles) {
@@ -131,7 +212,7 @@ export function buildGraph(root, relFiles) {
         re.lastIndex = 0;
         let m;
         while ((m = re.exec(text))) {
-          const t = resolveJs(rel, m[1], fileSet);
+          const t = resolveJs(rel, m[1], fileSet) || resolveAlias(m[1], aliases, fileSet);
           if (t && t !== rel) targets.add(t);
         }
       }
