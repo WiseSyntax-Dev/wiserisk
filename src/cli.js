@@ -35,6 +35,7 @@ usage
   --max-commits <n>     how far back to read git history (default 5000)
   --baseline <file>     compare with a previous wiserisk.json
   --no-git              skip git history (no churn; complexity only)
+  --no-signature        leave the producer line off the report
   --quiet               only print the output paths
   --version, --help
 
@@ -53,6 +54,7 @@ function parseArgs(argv) {
     maxCommits: 5000,
     baseline: null,
     git: true,
+    signature: true,
     quiet: false
   };
   const rest = [];
@@ -70,6 +72,7 @@ function parseArgs(argv) {
     else if (a === '--max-commits') o.maxCommits = parseInt(next(), 10);
     else if (a === '--baseline') o.baseline = next();
     else if (a === '--no-git') o.git = false;
+    else if (a === '--no-signature') o.signature = false;
     else if (a === '--quiet') o.quiet = true;
     else if (a.startsWith('-')) throw new Error('unknown option: ' + a);
     else rest.push(a);
@@ -186,6 +189,9 @@ export function run(argv) {
     hotspots,
     risks,
     topN: o.top,
+    producedBy: o.signature
+      ? { name: 'WiseSyntax Dev', site: 'https://wisesyntax.pages.dev', org: 'https://github.com/WiseSyntax-Dev' }
+      : null,
     gitNote,
     limitations: [
       complexityNote(complexity),
