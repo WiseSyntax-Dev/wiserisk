@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.0 - 2026-12-16
+
+Projects on TypeScript 7 are read from a syntax tree again, Vite entry points are found, and no list in the report is cut without saying so.
+
+- TypeScript 7 moved the compiler API out of the package root: `typescript` now exports the version string and nothing else, so `require('typescript')` no longer yields `createSourceFile`. wiserisk loads the classic API first and, when it is absent, reads the tree through `typescript/unstable/ast` and the sync API's program. TypeScript 5 and 6 are unaffected.
+- Measured on a 222-file TypeScript 7 app (WiseBlueRoute, 440 commits): every file went from the keyword count back to a real cyclomatic count, and the resulting ranking is identical to the same repository read with TypeScript 5.9.3, all 222 files, not just the top of the list.
+- The file that made the old fallback obvious, `src/i18n/en.ts`, was ranked #3 with complexity 102 and score 46.6 under the keyword count. It is now 45th with complexity 1 and score 3.9.
+- When TypeScript is installed but unusable, the report no longer claims TypeScript is missing. It says what it found: `typescript 7.0.2 is installed but exposes no compiler API wiserisk can read: the package root exports only the version string (7.0.2), no compiler API; typescript/unstable/ast is not available (...)`.
+- Entry points: `index.html` script tags, a Vite config's `root` and rollup `input`, and the `.tsx/.jsx/.js` conventional names are read. Structural evidence (a page's script tag, a bundler input, a `package.json` field) is listed before a file name that merely looks like an entry.
+- Risk signals are printed in full in the Markdown and HTML report. They were cut at 25 and 10 with nothing said; a report on WiseBlueRoute hid 11 of its 36 signals in the Markdown and 26 in the HTML.
+- Every other capped list now says how many items are left in `wiserisk.json`, and the hotspot table says when it is showing a slice of the ranking.
+- The JSON gains `complexity.methods.typescript.api` and `.version` so a consumer can see which compiler API produced the numbers.
+- 17 new tests (34 in total).
+
 ## 0.3.0 - 2026-12-08
 
 The import graph now follows the path aliases projects actually use.

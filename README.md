@@ -60,7 +60,7 @@ score = sqrt(churn_norm x complexity_norm) x 100
 ```
 
 - **churn** - commits touching the file, distinct authors, recency.
-- **complexity** - branch points per file, read from a real syntax tree: the Python `ast` module for Python, the project's own TypeScript compiler for JavaScript and TypeScript. A file scores the total across its functions, so splitting one hard function into five easy ones lowers the number the way it should. Keyword lookalikes in strings, comments and regexes do not count.
+- **complexity** - branch points per file, read from a real syntax tree: the Python `ast` module for Python, the project's own TypeScript compiler for JavaScript and TypeScript (TypeScript 5 and 6 through the classic API, TypeScript 7 through `typescript/unstable/ast`). A file scores the total across its functions, so splitting one hard function into five easy ones lowers the number the way it should. Keyword lookalikes in strings, comments and regexes do not count.
 
 Both are normalised against the repository's own maximum. A score of 100 means "the worst file here on both axes". Scores compare files inside one repository, never across repositories.
 
@@ -75,7 +75,7 @@ Both are normalised against the repository's own maximum. A score of 100 means "
 
 The report has six parts:
 
-1. **Project brief** - languages, entry points, build and test commands, module layout, test file count. Read from the repository, not written by a model.
+1. **Project brief** - languages, entry points, build and test commands, module layout, test file count. Read from the repository, not written by a model. Entry points come from what the project declares: `package.json` fields, the script tag in an `index.html`, a Vite config's `root` and rollup `input`, a Dockerfile or Procfile command, and only then a conventional file name.
 2. **Hotspots** - every file ranked by churn times complexity, with commits, authors, last change, and whether a test file with a matching name exists.
 3. **Most complex functions** - the ten hardest functions in the project with file and line, so a hotspot row leads somewhere you can open and read.
 4. **Risk signals** - hotspots with no matching test file, files over 800 lines, hotspots inside an import cycle.
@@ -136,7 +136,9 @@ Anything not covered is reported as not analysed. The tool does not guess.
 
 ## Limits
 
-- **Complexity needs a parser.** Python is read with the standard library, JavaScript and TypeScript with the project's own installed TypeScript. When a project has no TypeScript installed, its JS/TS files fall back to a keyword count and both the JSON and the report say which files that applied to. Use complexity to rank files against each other, not as an absolute score.
+- **Complexity needs a parser.** Python is read with the standard library, JavaScript and TypeScript with the project's own installed TypeScript. TypeScript 5 and 6 are read through the classic compiler API; TypeScript 7 moved that API to `typescript/unstable/*`, so wiserisk loads the classic one when it is there and otherwise reads the tree through `typescript/unstable/ast`. On a 222-file TypeScript 7 project both routes produce the same ranking, file for file.
+- **A fallback is named, never silent.** When TypeScript is installed but cannot be used, its JS/TS files fall back to a keyword count and the report says why, in the compiler's own terms: `typescript 7.0.2 is installed but exposes no compiler API wiserisk can read: the package root exports only the version string (7.0.2); typescript/unstable/ast is not available (...)`. Use complexity to rank files against each other, not as an absolute score.
+- **Nothing in the report is cut silently.** Risk signals are listed in full in both the Markdown and the HTML report. The sections that are capped (cycles, languages, commands, dead-code findings, the hotspot table) say how many items are left in `wiserisk.json`.
 - **Churn counts commits touching a file** inside the analysed window. A renamed file is counted under its current name. The default window is the last 5,000 commits.
 - **The import graph** resolves relative imports in JS/TS, `paths` and `baseUrl` aliases from the nearest `tsconfig.json` or `jsconfig.json` above each file, including through `extends`, and module imports in Python. Bundler aliases (webpack, babel), package `exports` maps and dynamic requires are not resolved, so a missing edge is not proof of no dependency.
 - **Dead code depends on external tools** being installed in the project. Without them that section says not analysed.
@@ -152,7 +154,7 @@ Use them too. They are excellent at what they do, and wiserisk calls knip rather
 ```bash
 git clone https://github.com/WiseSyntax-Dev/wiserisk
 cd wiserisk
-npm test        # 5 tests, node:test, no dependencies
+npm test        # 34 tests, node:test, no dependencies
 node bin/wiserisk.js . --html
 ```
 
