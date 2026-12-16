@@ -4,6 +4,15 @@ function esc(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+// A list is never cut without saying so: every capped section prints how many items are
+// left in wiserisk.json. The risk list itself is never capped, because a silently hidden
+// risk signal is worse than a long list.
+function moreNote(shown, total, noun) {
+  const rest = total - shown;
+  if (rest <= 0) return null;
+  return `${rest} more ${noun} in wiserisk.json`;
+}
+
 export function renderMarkdown(d) {
   const L = [];
   const p = d.project;
@@ -42,11 +51,13 @@ export function renderMarkdown(d) {
   L.push('| Language | Files | Lines |');
   L.push('| --- | ---: | ---: |');
   for (const l of d.languages.slice(0, 10)) L.push(`| ${l.lang} | ${fmt(l.files)} | ${fmt(l.lines)} |`);
+  const langNote = moreNote(10, d.languages.length, 'languages');
+  if (langNote) L.push('', `_${langNote}._`);
   L.push('');
   L.push('**Entry points**');
   L.push('');
   if (d.brief.entryPoints.length) {
-    for (const e of d.brief.entryPoints.slice(0, 10)) L.push(e.file === '-' ? `- ${e.why}` : `- \`${e.file}\` - ${e.why}`);
+    for (const e of d.brief.entryPoints) L.push(e.file === '-' ? `- ${e.why}` : `- \`${e.file}\` - ${e.why}`);
   } else {
     L.push('- none detected');
   }
@@ -75,6 +86,10 @@ export function renderMarkdown(d) {
     L.push(`| ${i + 1} | \`${h.path}\` | ${h.score} | ${h.commits} | ${h.recentCommits} | ${h.authors} | ${h.complexity} | ${fmt(h.lines)} | ${h.hasTests ? 'yes' : 'no'} | ${day(h.lastChange)} |`);
   });
   L.push('');
+  if (d.hotspots.length > d.topN) {
+    L.push(`_Showing the top ${d.topN} of ${d.hotspots.length} files. Raise \`--top\` to see more; every file is ranked in wiserisk.json._`);
+    L.push('');
+  }
   if (d.complexity && d.complexity.functions.length) {
     L.push('### Most complex functions');
     L.push('');
@@ -86,13 +101,15 @@ export function renderMarkdown(d) {
   if (d.risks.length) {
     L.push('## Risk signals');
     L.push('');
-    for (const r of d.risks.slice(0, 25)) L.push(`- **${r.kind}** - \`${r.file}\`: ${r.detail}`);
+    for (const r of d.risks) L.push(`- **${r.kind}** - \`${r.file}\`: ${r.detail}`);
     L.push('');
   }
   L.push('## Import cycles');
   L.push('');
   if (d.cycles.length) {
     for (const c of d.cycles.slice(0, 10)) L.push(`- ${c.map((f) => '`' + f + '`').join(' -> ')}`);
+    const cycleNote = moreNote(10, d.cycles.length, 'import cycles');
+    if (cycleNote) L.push('', `_${cycleNote}._`);
   } else {
     L.push(d.graph.supported ? 'None found in the files analysed.' : `Not analysed: ${d.graph.note}`);
   }
@@ -110,14 +127,24 @@ export function renderMarkdown(d) {
       } else if (r.tool === 'knip') {
         const s = r.summary;
         L.push(`- **knip** (JavaScript / TypeScript): ${s.unusedFiles} unused files, ${s.unusedExports} unused exports, ${s.unusedTypes} unused types, ${s.unusedDependencies} unused dependencies, ${s.unlistedDependencies} unlisted.`);
-        if (r.unusedFileList && r.unusedFileList.length) L.push(`  - unused files: ${r.unusedFileList.slice(0, 10).map((f) => '`' + f + '`').join(', ')}`);
+        if (r.unusedFileList && r.unusedFileList.length) {
+          L.push(`  - unused files: ${r.unusedFileList.slice(0, 10).map((f) => '`' + f + '`').join(', ')}`);
+          const knipFiles = moreNote(10, r.unusedFileList.length, 'unused files');
+          if (knipFiles) L.push(`  - _${knipFiles}_`);
+        }
         for (const it of r.items.slice(0, 8)) L.push(`  - \`${it.file}\`: ${it.unusedExports} unused exports, ${it.unusedTypes} unused types`);
+        const knipItems = moreNote(8, r.items.length, 'files with unused exports');
+        if (knipItems) L.push(`  - _${knipItems}_`);
       } else if (r.tool === 'vulture') {
         L.push(`- **vulture** (Python): ${r.summary.findings} findings at 80% confidence.`);
         for (const it of r.items.slice(0, 8)) L.push(`  - \`${it.file}:${it.line}\` ${it.kind}`);
+        const vultureItems = moreNote(8, r.items.length, 'findings');
+        if (vultureItems) L.push(`  - _${vultureItems}_`);
       } else {
         L.push(`- **${r.tool}** (${r.language}): ${r.summary.findings} findings.`);
         for (const it of r.items.slice(0, 8)) L.push(`  - \`${it.raw}\``);
+        const rawItems = moreNote(8, r.items.length, 'findings');
+        if (rawItems) L.push(`  - _${rawItems}_`);
       }
     }
   }
@@ -210,6 +237,9 @@ export function renderHtml(d) {
     h.push(`<td class="num score">${x.score}</td><td class="num">${x.commits}</td><td class="num">${x.authors}</td><td class="num">${x.complexity}</td><td class="num">${esc(fmt(x.lines))}</td><td>${x.hasTests ? 'yes' : '<span class="no">no</span>'}</td><td>${esc(day(x.lastChange))}</td></tr>`);
   });
   h.push('</tbody></table>');
+  if (d.hotspots.length > d.topN) {
+    h.push(`<p class="note">Showing the top ${d.topN} of ${d.hotspots.length} files. Raise <code>--top</code> to see more; every file is ranked in wiserisk.json.</p>`);
+  }
 
   if (d.complexity && d.complexity.functions.length) {
     h.push('<h2>Most complex functions</h2><table><thead><tr><th>Function</th><th>File</th><th class="num">Line</th><th class="num">Complexity</th></tr></thead><tbody>');
@@ -222,23 +252,29 @@ export function renderHtml(d) {
   h.push('<h2>Entry points</h2>');
   if (d.brief.entryPoints.length) {
     h.push('<ul>');
-    for (const e of d.brief.entryPoints.slice(0, 8)) h.push(`<li>${e.file === '-' ? esc(e.why) : '<code>' + esc(e.file) + '</code> - ' + esc(e.why)}</li>`);
+    for (const e of d.brief.entryPoints) h.push(`<li>${e.file === '-' ? esc(e.why) : '<code>' + esc(e.file) + '</code> - ' + esc(e.why)}</li>`);
     h.push('</ul>');
   } else h.push('<p class="note">none detected</p>');
 
   h.push('<div class="two">');
   h.push('<div><h2>Languages</h2><table><thead><tr><th>Language</th><th class="num">Files</th><th class="num">Lines</th></tr></thead><tbody>');
   for (const l of d.languages.slice(0, 8)) h.push(`<tr><td>${esc(l.lang)}</td><td class="num">${esc(fmt(l.files))}</td><td class="num">${esc(fmt(l.lines))}</td></tr>`);
-  h.push('</tbody></table></div>');
+  h.push('</tbody></table>');
+  const langNote = moreNote(8, d.languages.length, 'languages');
+  if (langNote) h.push(`<p class="note">${esc(langNote)}</p>`);
+  h.push('</div>');
   h.push('<div><h2>Build and test commands</h2><table><thead><tr><th>Command</th><th>Source</th></tr></thead><tbody>');
   for (const c of d.brief.commands.slice(0, 8)) { const cmd = c.command.length > 58 ? c.command.slice(0, 57) + '\u2026' : c.command; h.push(`<tr><td><code class="cmd">${esc(cmd)}</code></td><td class="note">${esc(c.source)}</td></tr>`); }
   if (!d.brief.commands.length) h.push('<tr><td colspan="2" class="note">none detected</td></tr>');
-  h.push('</tbody></table></div></div>');
+  h.push('</tbody></table>');
+  const cmdNote = moreNote(8, d.brief.commands.length, 'commands');
+  if (cmdNote) h.push(`<p class="note">${esc(cmdNote)}</p>`);
+  h.push('</div></div>');
 
   h.push('<h2>Risk signals</h2>');
   if (d.risks.length) {
     h.push('<ul>');
-    for (const r of d.risks.slice(0, 10)) h.push(`<li><span class="tag">${esc(r.kind)}</span><code>${esc(r.file)}</code> - ${esc(r.detail)}</li>`);
+    for (const r of d.risks) h.push(`<li><span class="tag">${esc(r.kind)}</span><code>${esc(r.file)}</code> - ${esc(r.detail)}</li>`);
     h.push('</ul>');
   } else h.push('<p class="note">none</p>');
 
@@ -247,13 +283,23 @@ export function renderHtml(d) {
     h.push('<ul>');
     for (const c of d.cycles.slice(0, 6)) h.push(`<li>${c.map((f) => '<code>' + esc(f) + '</code>').join(' &rarr; ')}</li>`);
     h.push('</ul>');
+    const cycleNote = moreNote(6, d.cycles.length, 'import cycles');
+    if (cycleNote) h.push(`<p class="note">${esc(cycleNote)}</p>`);
   } else h.push(`<p class="note">${d.graph.supported ? 'None found in the files analysed.' : esc('Not analysed: ' + d.graph.note)}</p>`);
 
   h.push('<h2>Dead code</h2><ul>');
   for (const r of d.deadcode) {
     if (!r.available) h.push(`<li><b>${esc(r.tool)}</b> (${esc(r.language)}): not analysed. <span class="note">${esc(r.note)}</span></li>`);
     else if (r.failed) h.push(`<li><b>${esc(r.tool)}</b> (${esc(r.language)}): failed. <span class="note">${esc(r.note)}</span></li>`);
-    else if (r.tool === 'knip') h.push(`<li><b>knip</b>: ${r.summary.unusedFiles} unused files, ${r.summary.unusedExports} unused exports, ${r.summary.unusedTypes} unused types, ${r.summary.unusedDependencies} unused deps${r.unusedFileList && r.unusedFileList.length ? ' <span class="note">(' + r.unusedFileList.slice(0, 6).map(esc).join(', ') + ')</span>' : ''}</li>`);
+    else if (r.tool === 'knip') {
+      h.push(`<li><b>knip</b>: ${r.summary.unusedFiles} unused files, ${r.summary.unusedExports} unused exports, ${r.summary.unusedTypes} unused types, ${r.summary.unusedDependencies} unused deps`);
+      if (r.unusedFileList && r.unusedFileList.length) {
+        h.push(` <span class="note">(${r.unusedFileList.slice(0, 6).map(esc).join(', ')})</span>`);
+        const knipNote = moreNote(6, r.unusedFileList.length, 'unused files');
+        if (knipNote) h.push(` <span class="note">${esc(knipNote)}</span>`);
+      }
+      h.push('</li>');
+    }
     else if (r.tool === 'vulture') h.push(`<li><b>vulture</b>: ${r.summary.findings} findings at 80% confidence</li>`);
     else h.push(`<li><b>${esc(r.tool)}</b>: ${r.summary.findings} findings</li>`);
   }
