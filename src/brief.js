@@ -18,12 +18,38 @@ function readFile(root, name) {
 }
 
 const ENTRY_CANDIDATES = [
-  'index.js', 'index.ts', 'index.mjs', 'main.js', 'main.ts', 'app.js', 'server.js', 'cli.js',
-  'src/index.js', 'src/index.ts', 'src/main.js', 'src/main.ts', 'src/cli.js',
+  'index.js', 'index.ts', 'index.mjs', 'index.cjs', 'index.jsx', 'index.tsx',
+  'main.js', 'main.ts', 'main.mjs', 'main.jsx', 'main.tsx',
+  'app.js', 'app.ts', 'app.jsx', 'app.tsx', 'server.js', 'server.ts', 'cli.js', 'cli.ts',
+  'src/index.js', 'src/index.ts', 'src/index.mjs', 'src/index.jsx', 'src/index.tsx',
+  'src/main.js', 'src/main.ts', 'src/main.jsx', 'src/main.tsx',
+  'src/app.js', 'src/app.ts', 'src/app.jsx', 'src/app.tsx',
+  'src/server.js', 'src/server.ts', 'src/cli.js', 'src/cli.ts',
   'main.py', 'app.py', 'manage.py', 'wsgi.py', 'asgi.py', '__main__.py',
   'src/main.py', 'src/app.py',
   'main.go', 'cmd/main.go', 'src/main.rs', 'Program.cs'
 ];
+
+const VITE_CONFIGS = ['vite.config.ts', 'vite.config.js', 'vite.config.mjs', 'vite.config.mts', 'vite.config.cjs', 'vite.config.cts'];
+
+// An HTML page names its real entry in a script tag. Vite, Parcel and plain pages all do
+// this, so reading it is cheaper and truer than guessing from file names.
+function htmlModuleScripts(root, htmlRel, fileSet) {
+  const html = readFile(root, htmlRel);
+  if (!html) return [];
+  const found = [];
+  const re = /<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>/gi;
+  let m;
+  while ((m = re.exec(html))) {
+    const raw = m[1].trim();
+    if (!raw || /^(https?:)?\/\//i.test(raw) || /^data:/i.test(raw)) continue;
+    const rel = raw.startsWith('/')
+      ? raw.replace(/^\/+/, '')
+      : path.posix.normalize(path.posix.join(path.posix.dirname(htmlRel), raw));
+    if (fileSet.has(rel)) found.push(rel);
+  }
+  return found;
+}
 
 export function buildBrief(root, relFiles, scanResult) {
   const fileSet = new Set(relFiles);
@@ -65,6 +91,51 @@ export function buildBrief(root, relFiles, scanResult) {
       }
     }
   }
+
+  // Vite and every other bundler that starts from a page: the script tag is the entry.
+  const htmlPages = relFiles.filter((rel) => {
+    const base = path.posix.basename(rel);
+    if (base !== 'index.html') return false;
+    return !rel.startsWith('public/') && !rel.startsWith('dist/') && !rel.startsWith('build/');
+  });
+  const addHtmlPage = (htmlRel) => {
+    for (const script of htmlModuleScripts(root, htmlRel, fileSet)) {
+      addEntry(script, `script in ${htmlRel}`);
+    }
+  };
+  for (const page of htmlPages) addHtmlPage(page);
+
+  // vite.config carries where the page lives (root) and any explicit rollup inputs.
+  const vite = VITE_CONFIGS.map((name) => ({ name, text: readFile(root, name) })).find((v) => v.text !== null);
+  if (vite) {
+    const rootMatch = vite.text.match(/(?:^|[\s,{])root\s*:\s*['"]([^'"]+)['"]/m);
+    const viteRoot = rootMatch ? rootMatch[1].replace(/^\.?\/+/, '').replace(/\/+$/, '') : '';
+    if (viteRoot) addHtmlPage(path.posix.join(viteRoot, 'index.html'));
+    // Rollup inputs are relative to the vite root, but a hand-written config sometimes
+    // names them from the project root, so both are tried before a path is dropped.
+    const resolveFromVite = (raw) => {
+      if (raw.startsWith('/')) return [raw.replace(/^\/+/, '')];
+      const clean = raw.replace(/^\.\//, '');
+      const out = [];
+      if (viteRoot) out.push(path.posix.normalize(path.posix.join(viteRoot, clean)));
+      out.push(path.posix.normalize(clean));
+      return [...new Set(out)];
+    };
+    const inputBlock = vite.text.match(/\binput\s*:\s*(\{[\s\S]*?\}|\[[\s\S]*?\]|['"][^'"]+['"])/);
+    if (inputBlock) {
+      for (const m of inputBlock[1].matchAll(/['"]([^'"]+)['"]/g)) {
+        const raw = m[1];
+        const candidates = resolveFromVite(raw);
+        const hit = candidates.find((rel) => fileSet.has(rel));
+        if (!hit) continue;
+        if (/\.html?$/i.test(hit)) addHtmlPage(hit);
+        else addEntry(hit, `rollup input in ${vite.name}`);
+      }
+    }
+    entryPoints.push({ file: '-', why: `vite config: ${vite.name}${viteRoot ? ` (root: ${viteRoot})` : ''}` });
+  }
+  // A file name that only looks like an entry comes last: structural evidence (a page's
+  // script tag, a bundler input, a package.json field) names the real entry first.
   for (const c of ENTRY_CANDIDATES) if (fileSet.has(c)) addEntry(c, 'conventional entry file name');
   if (dockerfile) {
     for (const line of dockerfile.split('\n')) {
